@@ -1,11 +1,12 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   ClipboardList,
   Download,
+  Edit3,
   FileSpreadsheet,
   Plus,
   RotateCcw,
@@ -61,6 +62,7 @@ function GradesContent() {
     isReadOnly,
     privacyMode,
     addEvaluation,
+    updateEvaluation,
     deleteEvaluation,
     upsertGrade,
     toast,
@@ -72,8 +74,9 @@ function GradesContent() {
   const [periodId, setPeriodId] = useState<string>('all');
   const [mobileEvalId, setMobileEvalId] = useState<string>('');
 
-  // New evaluation modal
+  // New / Edit evaluation modal
   const [evalModalOpen, setEvalModalOpen] = useState(false);
+  const [editingEval, setEditingEval] = useState<Evaluation | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evPeriodId, setEvPeriodId] = useState('');
   const [evCategory, setEvCategory] = useState<EvaluationCategory>('examen');
@@ -97,6 +100,11 @@ function GradesContent() {
     () => cycleCourses.find((c) => c.id === courseId) || cycleCourses[0] || null,
     [cycleCourses, courseId]
   );
+
+  useEffect(() => {
+    setPeriodId('all');
+    setMobileEvalId('');
+  }, [course?.id]);
 
   const coursePeriods = useMemo(
     () =>
@@ -149,6 +157,7 @@ function GradesContent() {
   }, [data.grades, course]);
 
   function openNewEvaluation() {
+    setEditingEval(null);
     setEvTitle('');
     setEvPeriodId(
       periodId !== 'all' ? periodId : coursePeriods[0]?.id || ''
@@ -164,12 +173,26 @@ function GradesContent() {
     setEvalModalOpen(true);
   }
 
-  function handleCreateEvaluation(e: React.FormEvent) {
+  function openEditEvaluation(ev: Evaluation) {
+    setEditingEval(ev);
+    setEvTitle(ev.title);
+    setEvPeriodId(ev.periodId);
+    setEvCategory(ev.category);
+    setEvDate(ev.date);
+    setEvDesc(ev.description || '');
+    setEvTrackDelivery(ev.trackDelivery);
+    setEvIsMakeup(Boolean(ev.isMakeup));
+    setEvMakeupFor(ev.makeupForEvaluationId || '');
+    setEvMakeupPolicy(ev.makeupPolicy || 'reemplazar_si_mejora');
+    setEvRubricId(ev.rubricId || '');
+    setEvalModalOpen(true);
+  }
+
+  function handleSaveEvaluation(e: React.FormEvent) {
     e.preventDefault();
     if (!course || !evTitle.trim()) return;
     const chosenPeriod = evPeriodId || coursePeriods[0]?.id || '';
-    const created = addEvaluation({
-      courseId: course.id,
+    const payload = {
       periodId: chosenPeriod,
       title: evTitle.trim(),
       category: evCategory,
@@ -180,8 +203,18 @@ function GradesContent() {
       makeupForEvaluationId: evIsMakeup && evMakeupFor ? evMakeupFor : undefined,
       makeupPolicy: evIsMakeup ? evMakeupPolicy : undefined,
       rubricId: evRubricId || undefined,
-    });
-    setMobileEvalId(created.id);
+    };
+
+    if (editingEval) {
+      updateEvaluation(editingEval.id, payload);
+      toast('Evaluación actualizada.');
+    } else {
+      const created = addEvaluation({
+        courseId: course.id,
+        ...payload,
+      });
+      setMobileEvalId(created.id);
+    }
     setEvalModalOpen(false);
   }
 
@@ -411,7 +444,18 @@ function GradesContent() {
               ) : null}
             </Card>
 
-            {visibleEvals.length === 0 ? (
+            {courseStudents.length === 0 ? (
+              <EmptyState
+                icon={<Users className="h-6 w-6" />}
+                title="Este curso todavía no tiene alumnos activos"
+                description="Cargá o importá los estudiantes del curso desde la sección Cursos para registrar sus calificaciones."
+                action={
+                  <Link href={`/cursos?selected=${course.id}`}>
+                    <Button>Ir a cargar alumnos</Button>
+                  </Link>
+                }
+              />
+            ) : visibleEvals.length === 0 ? (
               <EmptyState
                 icon={<FileSpreadsheet className="h-6 w-6" />}
                 title="No hay evaluaciones cargadas en este período"
@@ -443,22 +487,32 @@ function GradesContent() {
                               <div className="flex items-start justify-between gap-1">
                                 <span className="leading-snug">{ev.title}</span>
                                 {!isReadOnly ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (
-                                        window.confirm(
-                                          `¿Eliminar "${ev.title}" y todas sus calificaciones?`
-                                        )
-                                      ) {
-                                        deleteEvaluation(ev.id);
-                                      }
-                                    }}
-                                    className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer shrink-0"
-                                    title="Eliminar evaluación"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditEvaluation(ev)}
+                                      className="text-slate-400 hover:text-teal-700 p-0.5 cursor-pointer"
+                                      title="Editar evaluación"
+                                    >
+                                      <Edit3 className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (
+                                          window.confirm(
+                                            `¿Eliminar "${ev.title}" y todas sus calificaciones?`
+                                          )
+                                        ) {
+                                          deleteEvaluation(ev.id);
+                                        }
+                                      }}
+                                      className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
+                                      title="Eliminar evaluación"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
                                 ) : null}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1 font-normal">
@@ -626,10 +680,21 @@ function GradesContent() {
 
                 {/* MOBILE CARD GRADE ENTRY */}
                 <div className="md:hidden space-y-3">
-                  <Card className="p-3.5">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                      Evaluación activa para cargar
-                    </label>
+                  <Card className="p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[11px] font-semibold uppercase text-slate-400">
+                        Evaluación activa para cargar
+                      </label>
+                      {activeMobileEval && !isReadOnly ? (
+                        <button
+                          type="button"
+                          onClick={() => openEditEvaluation(activeMobileEval)}
+                          className="text-xs text-teal-700 dark:text-teal-400 font-medium inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="h-3 w-3" /> Editar
+                        </button>
+                      ) : null}
+                    </div>
                     <Select
                       value={activeMobileEval?.id || ''}
                       onChange={(e) => setMobileEvalId(e.target.value)}
@@ -767,14 +832,18 @@ function GradesContent() {
         )}
       </div>
 
-      {/* Create Evaluation Modal */}
+      {/* Create / Edit Evaluation Modal */}
       <Modal
         open={evalModalOpen}
         onClose={() => setEvalModalOpen(false)}
-        title="Nueva evaluación o trabajo práctico"
+        title={
+          editingEval
+            ? 'Editar evaluación o trabajo práctico'
+            : 'Nueva evaluación o trabajo práctico'
+        }
         description="Podés activar control de entregas, vincular una rúbrica o asociarla como recuperatorio."
       >
-        <form onSubmit={handleCreateEvaluation} className="space-y-3.5">
+        <form onSubmit={handleSaveEvaluation} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               Título *
@@ -869,7 +938,7 @@ function GradesContent() {
                   <Select value={evMakeupFor} onChange={(e) => setEvMakeupFor(e.target.value)}>
                     <option value="">— Seleccionar —</option>
                     {allCourseEvals
-                      .filter((e) => !e.isMakeup)
+                      .filter((e) => !e.isMakeup && e.id !== editingEval?.id)
                       .map((e) => (
                         <option key={e.id} value={e.id}>
                           {e.title}
@@ -910,7 +979,9 @@ function GradesContent() {
             <Button variant="outline" onClick={() => setEvalModalOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit">Crear evaluación</Button>
+            <Button type="submit">
+              {editingEval ? 'Guardar cambios' : 'Crear evaluación'}
+            </Button>
           </div>
         </form>
       </Modal>

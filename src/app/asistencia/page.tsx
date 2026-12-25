@@ -11,6 +11,7 @@ import {
   ExternalLink,
   QrCode,
   RefreshCw,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
@@ -71,6 +72,7 @@ function AttendanceContent() {
     isReadOnly,
     setSingleAttendance,
     markAllPresent,
+    clearAttendanceForDate,
     applyQrCheckins,
     toast,
   } = useApp();
@@ -93,6 +95,10 @@ function AttendanceContent() {
     () => cycleCourses.find((c) => c.id === courseId) || cycleCourses[0] || null,
     [cycleCourses, courseId]
   );
+
+  useEffect(() => {
+    setPeriodFilter('all');
+  }, [course?.id]);
 
   const coursePeriods = useMemo(
     () =>
@@ -147,6 +153,10 @@ function AttendanceContent() {
 
   async function generateQrSession() {
     if (!course) return;
+    if (activeStudents.length === 0) {
+      toast('Primero cargá alumnos en este curso para generar un QR.', 'info');
+      return;
+    }
     setQrLoading(true);
     setQrOpen(true);
     try {
@@ -332,13 +342,34 @@ function AttendanceContent() {
                   </div>
 
                   {!isReadOnly ? (
-                    <Button
-                      size="sm"
-                      onClick={() => markAllPresent(course.id, date)}
-                      className="w-full sm:w-auto"
-                    >
-                      <CheckCheck className="h-4 w-4" /> Marcar todos presentes
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      {dayRecordMap.size > 0 ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `¿Limpiar todos los registros de asistencia del ${formatDateES(date)}?`
+                              )
+                            ) {
+                              clearAttendanceForDate(course.id, date);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Limpiar fecha
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        disabled={activeStudents.length === 0}
+                        onClick={() => markAllPresent(course.id, date)}
+                        className="flex-1 sm:flex-initial"
+                      >
+                        <CheckCheck className="h-4 w-4" /> Marcar todos presentes
+                      </Button>
+                    </div>
                   ) : null}
                 </div>
 

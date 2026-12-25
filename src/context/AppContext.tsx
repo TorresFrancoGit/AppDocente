@@ -30,7 +30,11 @@ import type {
   TeacherProfile,
 } from '@/types/domain';
 import { createStorageAdapter, type StorageAdapter } from '@/lib/storage/adapter';
-import { CURRENT_SCHEMA_VERSION, createEmptySnapshot } from '@/lib/seed';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createEmptySnapshot,
+  normalizeSnapshotCycles,
+} from '@/lib/seed';
 import { createDefaultPeriods, generateId, todayISO } from '@/lib/utils';
 
 export interface ToastItem {
@@ -82,6 +86,11 @@ interface AppContextValue {
     cloneFromCycleId?: string;
     cloneStudents?: boolean;
   }) => AcademicCycle;
+  cloneCoursesToCycle: (params: {
+    fromCycleId: string;
+    toCycleId: string;
+    cloneStudents?: boolean;
+  }) => number;
   toggleArchiveCycle: (cycleId: string) => void;
   // Courses & Periods
   addCourse: (course: Omit<Course, 'id' | 'cycleId' | 'createdAt'>) => Course;
@@ -104,6 +113,7 @@ interface AppContextValue {
     reason?: string
   ) => void;
   markAllPresent: (courseId: string, date: string) => void;
+  clearAttendanceForDate: (courseId: string, date: string) => void;
   applyQrCheckins: (courseId: string, date: string, checkedInIds: string[]) => number;
   // Evaluations & Grades
   addEvaluation: (evaluation: Omit<Evaluation, 'id' | 'createdAt'>) => Evaluation;
@@ -255,14 +265,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && saveTimerRef.current && adapterRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void adapterRef.current.save(latestDataRef.current);
+      }
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       cancelled = true;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [loadForMode, toast]);
 
@@ -439,7 +459,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const importJsonBackup = useCallback(
     (snapshot: AppDatabaseSnapshot, strategy: 'replace' | 'merge') => {
       if (strategy === 'replace') {
-        mutate(() => ({ ...snapshot, schemaVersion: CURRENT_SCHEMA_VERSION }));
+        mutate(() =>
+          normalizeSnapshotCycles({ ...snapshot, schemaVersion: CURRENT_SCHEMA_VERSION })
+        );
         toast('Respaldo restaurado completamente.');
         return;
       }
@@ -450,7 +472,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           for (const item of incoming) map.set(item.id, item);
           return Array.from(map.values());
         };
-        return {
+        return normalizeSnapshotCycles({
           ...prev,
           cycles: mergeById(prev.cycles, snapshot.cycles || []),
           courses: mergeById(prev.courses, snapshot.courses || []),
@@ -464,7 +486,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           calendarEvents: mergeById(prev.calendarEvents, snapshot.calendarEvents || []),
           rubrics: mergeById(prev.rubrics, snapshot.rubrics || []),
           messageTemplates: mergeById(prev.messageTemplates, snapshot.messageTemplates || []),
-        };
+        });
       });
       toast('Respaldo combinado con tus datos actuales.');
     },
@@ -474,9 +496,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- Cycles ----------
   const setActiveCycle = useCallback(
     (cycleId: string) => {
+      const target = latestDataRef.current.cycles.find((c) => c.id === cycleId);
       mutate((prev) => ({ ...prev, activeCycleId: cycleId }));
+      if (target) {
+        toast(`Ciclo activo: ${target.name}`, 'info');
+      }
     },
-    [mutate]
+    [mutate, toast]
+  );
+
+  const cloneCoursesToCycle = useCallback(
+    (params: { fromCycleId: string; toCycleId: string; cloneStudents?: boolean }) => {
+      const targetCycle = latestDataRef.current.cycles.find(
+        (c) => c.id === params.toCycleId
+      );
+      if (!targetCycle || params.fromCycleId === params.toCycleId) return 0;
+
+      const sourceCourses = latestDataRef.current.courses.filter(
+        (c) => c.cycleId === params.fromCycleId
+      );
+      if (sourceCourses.length === 0) return 0;
+
+      mutate((prev) => {
+        const nextCourses: Course[] = [];
+        const nextPeriods: Period[] = [];
+        const nextStudents: Student[] = [];
+
+        for (const sc of sourceCourses) {
+          const newCourseId = generateId('course');
+          nextCourses.push({
+            ...sc,
+            id: newCourseId,
+            cycleId: targetCycle.id,
+            createdAt: new Date().toISOString(),
+          });
+          nextPeriods.push(
+            ...createDefaultPeriods(newCourseId, targetCycle.year, sc.periodScheme)
+          );
+          if (params.cloneStudents) {
+            const sourceStudents = prev.students.filter(
+              (s) => s.courseId === sc.id && s.status === 'activo'
+            );
+            for (const st of sourceStudents) {
+              nextStudents.push({
+                ...st,
+                id: generateId('st'),
+                courseId: newCourseId,
+                createdAt: new Date().toISOString(),
+              });
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          activeCycleId: targetCycle.id,
+          courses: [...prev.courses, ...nextCourses],
+          periods: [...prev.periods, ...nextPeriods],
+          students: [...prev.students, ...nextStudents],
+        };
+      });
+
+      toast(
+        `${sourceCourses.length} cursos copiados a ${targetCycle.name}.`
+      );
+      return sourceCourses.length;
+    },
+    [mutate, toast]
   );
 
   const createCycle = useCallback(
@@ -532,7 +618,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         return {
           ...prev,
-          cycles: [newCycle, ...prev.cycles],
+          cycles: [...prev.cycles, newCycle].sort((a, b) => a.year - b.year),
           activeCycleId: newCycle.id,
           courses: [...prev.courses, ...nextCourses],
           periods: [...prev.periods, ...nextPeriods],
@@ -612,6 +698,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         observations: prev.observations.filter((o) => o.courseId !== courseId),
         calendarEvents: prev.calendarEvents.filter((ev) => ev.courseId !== courseId),
         seating: prev.seating.filter((s) => s.courseId !== courseId),
+        pickerStates: prev.pickerStates.filter((p) => p.courseId !== courseId),
+        savedGroups: prev.savedGroups.filter((g) => g.courseId !== courseId),
       }));
       toast('Curso eliminado.');
     },
@@ -760,6 +848,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, attendance: Array.from(byId.values()) };
       });
       toast('Todos los alumnos marcados como Presentes.');
+    },
+    [mutate, toast]
+  );
+
+  const clearAttendanceForDate = useCallback(
+    (courseId: string, date: string) => {
+      mutate((prev) => ({
+        ...prev,
+        attendance: prev.attendance.filter(
+          (a) => !(a.courseId === courseId && a.date === date)
+        ),
+      }));
+      toast('Asistencia de la fecha eliminada.', 'info');
     },
     [mutate, toast]
   );
@@ -1117,6 +1218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       importJsonBackup,
       setActiveCycle,
       createCycle,
+      cloneCoursesToCycle,
       toggleArchiveCycle,
       addCourse,
       updateCourse,
@@ -1130,6 +1232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deleteStudent,
       setSingleAttendance,
       markAllPresent,
+      clearAttendanceForDate,
       applyQrCheckins,
       addEvaluation,
       updateEvaluation,
@@ -1181,6 +1284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       importJsonBackup,
       setActiveCycle,
       createCycle,
+      cloneCoursesToCycle,
       toggleArchiveCycle,
       addCourse,
       updateCourse,
@@ -1194,6 +1298,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deleteStudent,
       setSingleAttendance,
       markAllPresent,
+      clearAttendanceForDate,
       applyQrCheckins,
       addEvaluation,
       updateEvaluation,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BookOpen, Edit3, Plus, Search, Trash2, Users } from 'lucide-react';
@@ -39,6 +39,15 @@ function LessonLogContent() {
     () => cycleCourses.find((c) => c.id === courseId) || cycleCourses[0] || null,
     [cycleCourses, courseId]
   );
+
+  useEffect(() => {
+    setEditingId(undefined);
+    setTopics('');
+    setActivities('');
+    setHomework('');
+    setNextClassNotes('');
+    setSearch('');
+  }, [course?.id]);
 
   const logs = useMemo(() => {
     if (!course) return [];

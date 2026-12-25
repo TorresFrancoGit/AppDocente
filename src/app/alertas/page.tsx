@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -38,9 +38,13 @@ const TYPE_LABELS: Record<StudentAlert['type'], string> = {
 };
 
 export default function AlertsPage() {
-  const { data, cycleCourses, privacyMode, toast } = useApp();
+  const { data, cycleCourses, activeCycle, privacyMode, toast } = useApp();
   const [courseFilter, setCourseFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | StudentAlert['type']>('all');
+
+  useEffect(() => {
+    setCourseFilter('all');
+  }, [activeCycle?.id]);
 
   const [msgTarget, setMsgTarget] = useState<{
     studentId: string;

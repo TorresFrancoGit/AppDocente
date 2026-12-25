@@ -231,6 +231,8 @@ export default function StudentPortfolioPage({
           docente: data.profile.name || 'Docente',
         })
       );
+    } else {
+      setCustomMsg('');
     }
     setMsgModalOpen(true);
   }
@@ -278,7 +280,9 @@ export default function StudentPortfolioPage({
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {course.school} {student.dni ? `· DNI ${student.dni}` : ''}{' '}
-                {student.guardianName ? `· Responsable: ${student.guardianName}` : ''}
+                {student.guardianName ? `· Responsable: ${student.guardianName}` : ''}{' '}
+                {student.guardianPhone ? `(${student.guardianPhone})` : ''}{' '}
+                {student.email ? `· ${student.email}` : ''}
               </p>
             </div>
           </div>
@@ -641,6 +645,13 @@ export default function StudentPortfolioPage({
               onChange={(e) => setCustomMsg(e.target.value)}
             />
           </div>
+
+          {!student.guardianPhone ? (
+            <p className="text-[11px] text-slate-500">
+              No hay teléfono guardado para el responsable: WhatsApp te permitirá elegir el
+              contacto al abrirse.
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button

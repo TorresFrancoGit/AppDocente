@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -32,6 +32,7 @@ import { useApp } from '@/context/AppContext';
 import {
   calculateAttendanceSummary,
   calculateStudentAverage,
+  isConceptualScale,
   numericToConceptual,
   SCALE_LABELS,
 } from '@/lib/calculations';
@@ -97,6 +98,10 @@ function CoursesContent() {
     [cycleCourses, selectedCourseId]
   );
 
+  useEffect(() => {
+    setStudentQuery('');
+  }, [selectedCourse?.id]);
+
   // Course modal state
   const [courseModalOpen, setCourseModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
@@ -146,7 +151,7 @@ function CoursesContent() {
 
   function openNewCourse() {
     setEditingCourse(null);
-    setSchool(data.profile.defaultSchool || 'E.E.S. N° 1');
+    setSchool(data.profile.defaultSchool || '');
     setYearDivision('');
     setSubject('');
     setShift('Mañana');
@@ -797,17 +802,26 @@ function CoursesContent() {
                   </option>
                 </Select>
               </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Nota mínima aprobación</label>
-                <Input
-                  type="number"
-                  step="0.5"
-                  min={1}
-                  max={100}
-                  value={passingGrade}
-                  onChange={(e) => setPassingGrade(Number(e.target.value))}
-                />
-              </div>
+              {!isConceptualScale(gradeScale) ? (
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">
+                    Nota mínima aprobación
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    max={gradeScale === 'numeric_100' ? 100 : 10}
+                    value={passingGrade}
+                    onChange={(e) => setPassingGrade(Number(e.target.value))}
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center text-[11px] text-slate-500 dark:text-slate-400 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2">
+                  En escala conceptual, la aprobación se calcula automáticamente según nivel
+                  alcanzado.
+                </div>
+              )}
               <div>
                 <label className="block text-xs text-slate-500 mb-1">% Mínimo asistencia</label>
                 <Input
@@ -858,7 +872,8 @@ function CoursesContent() {
                       weightTotal === 100 ? 'text-emerald-600' : 'text-amber-600'
                     }`}
                   >
-                    Suma: {weightTotal}%
+                    Suma: {weightTotal}%{' '}
+                    {weightTotal !== 100 ? '(se normaliza automáticamente)' : ''}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">

@@ -46,6 +46,7 @@ export default function SettingsPage() {
     importJsonBackup,
     resetToEmpty,
     createCycle,
+    cloneCoursesToCycle,
     toggleArchiveCycle,
     setActiveCycle,
     toast,
@@ -58,12 +59,16 @@ export default function SettingsPage() {
 
   // New Cycle Modal
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
-  const [newYear, setNewYear] = useState(new Date().getFullYear() + 1);
-  const [newCycleName, setNewCycleName] = useState(
-    `Ciclo Lectivo ${new Date().getFullYear() + 1}`
-  );
+  const [newYear, setNewYear] = useState(2025);
+  const [newCycleName, setNewCycleName] = useState('Ciclo Lectivo 2025');
   const [cloneFromId, setCloneFromId] = useState(activeCycle?.id || '');
   const [cloneStudents, setCloneStudents] = useState(false);
+
+  // Clone Courses into Existing Cycle Modal
+  const [cloneModalOpen, setCloneModalOpen] = useState(false);
+  const [cloneSourceId, setCloneSourceId] = useState(activeCycle?.id || '');
+  const [cloneTargetId, setCloneTargetId] = useState('');
+  const [cloneIncludeStudents, setCloneIncludeStudents] = useState(false);
 
   // Import JSON preview modal
   const [pendingBackup, setPendingBackup] = useState<AppDatabaseSnapshot | null>(null);
@@ -98,13 +103,43 @@ export default function SettingsPage() {
 
   function handleCreateCycle(e: React.FormEvent) {
     e.preventDefault();
+    const yearNum = Number(newYear);
+    if (!yearNum || yearNum < 2020 || yearNum > 2030) {
+      toast('El año del ciclo debe estar entre 2020 y 2030.', 'error');
+      return;
+    }
+    const existing = data.cycles.find((c) => c.year === yearNum);
+    if (existing) {
+      setActiveCycle(existing.id);
+      toast(`El Ciclo Lectivo ${yearNum} ya existe y fue seleccionado.`, 'info');
+      setCycleModalOpen(false);
+      return;
+    }
     createCycle({
-      year: Number(newYear) || new Date().getFullYear() + 1,
-      name: newCycleName.trim() || `Ciclo Lectivo ${newYear}`,
+      year: yearNum,
+      name: newCycleName.trim() || `Ciclo Lectivo ${yearNum}`,
       cloneFromCycleId: cloneFromId || undefined,
       cloneStudents,
     });
     setCycleModalOpen(false);
+  }
+
+  function handleCloneToExisting(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cloneSourceId || !cloneTargetId || cloneSourceId === cloneTargetId) {
+      toast('Elegí un ciclo de origen y uno de destino distintos.', 'error');
+      return;
+    }
+    const count = cloneCoursesToCycle({
+      fromCycleId: cloneSourceId,
+      toCycleId: cloneTargetId,
+      cloneStudents: cloneIncludeStudents,
+    });
+    if (count === 0) {
+      toast('El ciclo de origen no tiene cursos para copiar.', 'info');
+      return;
+    }
+    setCloneModalOpen(false);
   }
 
   async function handleBackupFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -289,27 +324,45 @@ export default function SettingsPage() {
 
           {/* Academic Cycles Management */}
           <Card className="p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Ciclos Lectivos y Archivo Anual
+                  Ciclos Lectivos (hasta 2030) y Archivo Anual
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Archivá años pasados en solo lectura y cloná tu estructura para el nuevo año.
+                  Cambiá de año escolar en 1 clic, archivá ciclos pasados o copiá tus cursos a
+                  un nuevo ciclo.
                 </p>
               </div>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setCloneFromId(activeCycle?.id || '');
-                  setCycleModalOpen(true);
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" /> Nuevo ciclo
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const src = activeCycle?.id || data.cycles[0]?.id || '';
+                    const nextTarget =
+                      data.cycles.find((c) => c.id !== src && !c.archived)?.id || '';
+                    setCloneSourceId(src);
+                    setCloneTargetId(nextTarget);
+                    setCloneIncludeStudents(false);
+                    setCloneModalOpen(true);
+                  }}
+                >
+                  <CopyPlus className="h-3.5 w-3.5" /> Copiar cursos
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setCloneFromId(activeCycle?.id || '');
+                    setCycleModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Otro año
+                </Button>
+              </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {data.cycles.map((c) => {
                 const count = data.courses.filter((co) => co.cycleId === c.id).length;
                 const isCurrent = c.id === activeCycle?.id;
@@ -458,6 +511,8 @@ export default function SettingsPage() {
               <Input
                 type="number"
                 required
+                min={2020}
+                max={2030}
                 value={newYear}
                 onChange={(e) => {
                   const y = Number(e.target.value);
@@ -510,6 +565,67 @@ export default function SettingsPage() {
             </Button>
             <Button type="submit">
               <CopyPlus className="h-4 w-4" /> Crear ciclo lectivo
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Clone Courses to Existing Cycle Modal */}
+      <Modal
+        open={cloneModalOpen}
+        onClose={() => setCloneModalOpen(false)}
+        title="Copiar cursos hacia otro ciclo lectivo"
+        description="Copia tus cursos, horarios, ponderaciones y reglas hacia un ciclo ya creado (por ejemplo, de 2026 a 2027)."
+      >
+        <form onSubmit={handleCloneToExisting} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+              Ciclo de origen
+            </label>
+            <Select
+              value={cloneSourceId}
+              onChange={(e) => setCloneSourceId(e.target.value)}
+            >
+              {data.cycles.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({data.courses.filter((co) => co.cycleId === c.id).length} cursos)
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+              Ciclo de destino
+            </label>
+            <Select
+              value={cloneTargetId}
+              onChange={(e) => setCloneTargetId(e.target.value)}
+            >
+              <option value="">— Seleccioná el ciclo destino —</option>
+              {data.cycles
+                .filter((c) => c.id !== cloneSourceId && !c.archived)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={cloneIncludeStudents}
+              onChange={(e) => setCloneIncludeStudents(e.target.checked)}
+              className="accent-teal-700"
+            />
+            Copiar también la nómina de alumnos activos (sin notas ni asistencias previas)
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setCloneModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">
+              <CopyPlus className="h-4 w-4" /> Copiar estructura
             </Button>
           </div>
         </form>

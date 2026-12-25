@@ -1,5 +1,9 @@
 import type { AppDatabaseSnapshot, AppMode } from '@/types/domain';
-import { containsLegacyDemoData, createEmptySnapshot } from '@/lib/seed';
+import {
+  containsLegacyDemoData,
+  createEmptySnapshot,
+  normalizeSnapshotCycles,
+} from '@/lib/seed';
 import { idbDeleteSnapshot, idbLoadSnapshot, idbSaveSnapshot } from './indexeddb';
 
 export interface StorageResult {
@@ -27,12 +31,13 @@ export class LocalPersonalAdapter implements StorageAdapter {
   readonly namespace = 'local_personal';
 
   async load(): Promise<StorageResult> {
-    // Clean up any legacy demo namespace from earlier runs
     await idbDeleteSnapshot('demo_public');
 
     const rawIdb = await idbLoadSnapshot(this.namespace);
     const localIdb =
-      rawIdb && !containsLegacyDemoData(rawIdb.data) ? rawIdb : null;
+      rawIdb && !containsLegacyDemoData(rawIdb.data)
+        ? { ...rawIdb, data: normalizeSnapshotCycles(rawIdb.data) }
+        : null;
 
     if (rawIdb && !localIdb) {
       await idbDeleteSnapshot(this.namespace);
@@ -46,13 +51,14 @@ export class LocalPersonalAdapter implements StorageAdapter {
           snapshot?: AppDatabaseSnapshot | null;
         };
         if (json.supported && json.snapshot && !containsLegacyDemoData(json.snapshot)) {
+          const normalizedDisk = normalizeSnapshotCycles(json.snapshot);
           if (
             !localIdb ||
-            new Date(json.snapshot.updatedAt).getTime() >=
+            new Date(normalizedDisk.updatedAt).getTime() >=
               new Date(localIdb.data.updatedAt).getTime()
           ) {
-            await idbSaveSnapshot(this.namespace, json.snapshot, false);
-            return { snapshot: json.snapshot, synced: true, source: 'disk' };
+            await idbSaveSnapshot(this.namespace, normalizedDisk, false);
+            return { snapshot: normalizedDisk, synced: true, source: 'disk' };
           }
           await this.pushToDisk(localIdb.data);
           return { snapshot: localIdb.data, synced: true, source: 'indexeddb' };
@@ -63,6 +69,7 @@ export class LocalPersonalAdapter implements StorageAdapter {
     }
 
     if (localIdb) {
+      await idbSaveSnapshot(this.namespace, localIdb.data, false);
       return { snapshot: localIdb.data, synced: true, source: 'indexeddb' };
     }
 
@@ -113,24 +120,28 @@ export class CloudSyncAdapter implements StorageAdapter {
   }
 
   async load(): Promise<StorageResult> {
-    const localIdb = await idbLoadSnapshot(this.namespace);
+    const rawIdb = await idbLoadSnapshot(this.namespace);
+    const localIdb = rawIdb
+      ? { ...rawIdb, data: normalizeSnapshotCycles(rawIdb.data) }
+      : null;
 
     try {
       const res = await fetch('/api/cloud-sync', { cache: 'no-store' });
       if (res.ok) {
         const json = (await res.json()) as { snapshot: AppDatabaseSnapshot | null };
         if (json.snapshot) {
+          const normalizedCloud = normalizeSnapshotCycles(json.snapshot);
           if (
             localIdb?.pendingCloudSync &&
             new Date(localIdb.data.updatedAt).getTime() >
-              new Date(json.snapshot.updatedAt).getTime()
+              new Date(normalizedCloud.updatedAt).getTime()
           ) {
             const pushed = await this.pushToCloud(localIdb.data);
             await idbSaveSnapshot(this.namespace, localIdb.data, !pushed);
             return { snapshot: localIdb.data, synced: pushed, source: 'indexeddb' };
           }
-          await idbSaveSnapshot(this.namespace, json.snapshot, false);
-          return { snapshot: json.snapshot, synced: true, source: 'cloud' };
+          await idbSaveSnapshot(this.namespace, normalizedCloud, false);
+          return { snapshot: normalizedCloud, synced: true, source: 'cloud' };
         }
       }
     } catch {

@@ -9,6 +9,11 @@ import {
   interpolateTemplate,
   numericToConceptual,
 } from '../src/lib/calculations.ts';
+import {
+  createEmptySnapshot,
+  MAX_CYCLE_YEAR,
+  normalizeSnapshotCycles,
+} from '../src/lib/seed.ts';
 import type {
   AttendanceRecord,
   Course,
@@ -204,4 +209,30 @@ test('rubric score scaling, balanced groups, conceptual conversion, and template
     docente: 'Docente',
   });
   assert.equal(msg, 'Hola Estudiante (3° B): 8 / 95%');
+});
+
+test('academic cycles are initialized and normalized through 2030 without losing older cycles', () => {
+  const fresh = createEmptySnapshot();
+  const years = fresh.cycles.map((c) => c.year);
+  assert.equal(years[years.length - 1], MAX_CYCLE_YEAR);
+  assert.equal(MAX_CYCLE_YEAR, 2030);
+  assert.ok(years.includes(2026));
+  assert.ok(years.includes(2027));
+  assert.ok(years.includes(2028));
+  assert.ok(years.includes(2029));
+  assert.ok(years.includes(2030));
+
+  // Existing older snapshot with only 2025 archived gets backfilled through 2030 while keeping 2025
+  const legacy = {
+    ...fresh,
+    schemaVersion: 1,
+    activeCycleId: 'cycle_2025',
+    cycles: [{ id: 'cycle_2025', year: 2025, name: 'Ciclo Lectivo 2025', archived: true, createdAt: '' }],
+  };
+  const normalized = normalizeSnapshotCycles(legacy);
+  const normYears = normalized.cycles.map((c) => c.year);
+  assert.ok(normYears.includes(2025));
+  assert.ok(normYears.includes(2030));
+  assert.equal(normalized.cycles.find((c) => c.year === 2025)?.archived, true);
+  assert.equal(normalized.activeCycleId, 'cycle_2025');
 });

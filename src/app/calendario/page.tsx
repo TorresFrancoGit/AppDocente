@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -66,7 +66,26 @@ export default function CalendarPage() {
 
   const [viewMode, setViewMode] = useState<'mes' | 'semana'>('mes');
   const [cursor, setCursor] = useState(() => new Date());
+  const [selectedDay, setSelectedDay] = useState<string>(todayISO());
   const [courseFilter, setCourseFilter] = useState('all');
+
+  const activeCycleId = activeCycle?.id;
+  const activeCycleYear = activeCycle?.year;
+
+  // Sync calendar year & reset course filter when switching academic cycle
+  useEffect(() => {
+    setCourseFilter('all');
+    if (!activeCycleYear) return;
+    const now = new Date();
+    if (activeCycleYear === now.getFullYear()) {
+      setCursor(now);
+      setSelectedDay(todayISO());
+    } else {
+      const target = new Date(activeCycleYear, 2, 1); // March 1 of selected school year
+      setCursor(target);
+      setSelectedDay(toISO(target));
+    }
+  }, [activeCycleId, activeCycleYear]);
 
   // New event modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -284,16 +303,19 @@ export default function CalendarPage() {
                 {monthDays.map((cell) => {
                   const dayEvents = eventsByDate.get(cell.iso) ?? [];
                   const isToday = cell.iso === today;
+                  const isSelected = cell.iso === selectedDay;
                   return (
                     <div
                       key={cell.iso}
-                      onClick={() => openNewOnDate(cell.iso)}
+                      onClick={() => setSelectedDay(cell.iso)}
                       className={`min-h-[92px] rounded-xl border p-1.5 transition cursor-pointer ${
-                        isToday
-                          ? 'border-teal-500 bg-teal-50/40 dark:bg-teal-950/30'
-                          : cell.inMonth
-                            ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300'
-                            : 'border-transparent bg-slate-50/60 dark:bg-slate-950/40 opacity-50'
+                        isSelected
+                          ? 'border-teal-600 ring-2 ring-teal-500/30 bg-teal-50/50 dark:bg-teal-950/40'
+                          : isToday
+                            ? 'border-teal-400 bg-teal-50/25 dark:bg-teal-950/20'
+                            : cell.inMonth
+                              ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300'
+                              : 'border-transparent bg-slate-50/60 dark:bg-slate-950/40 opacity-50'
                       }`}
                     >
                       <div
@@ -325,6 +347,40 @@ export default function CalendarPage() {
                   );
                 })}
               </div>
+            </div>
+            {/* Selected Day Inspector */}
+            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Día seleccionado: {formatDateES(selectedDay)}
+                </div>
+                {(eventsByDate.get(selectedDay) ?? []).length === 0 ? (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Sin eventos registrados en esta fecha.
+                  </p>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {(eventsByDate.get(selectedDay) ?? []).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs"
+                      >
+                        <Badge variant={EVENT_TYPE_META[ev.type].badge}>
+                          {EVENT_TYPE_META[ev.type].label}
+                        </Badge>
+                        <span className="font-medium text-slate-800 dark:text-slate-100">
+                          {ev.title}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {!isReadOnly ? (
+                <Button size="sm" onClick={() => openNewOnDate(selectedDay)}>
+                  <Plus className="h-3.5 w-3.5" /> Agregar evento este día
+                </Button>
+              ) : null}
             </div>
           </Card>
         ) : (

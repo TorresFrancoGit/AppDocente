@@ -289,6 +289,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 lg:px-6 pt-5 pb-24 lg:pb-10">
+          {isReadOnly ? (
+            <div className="no-print mb-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <span className="flex items-center gap-2 font-medium">
+                <Archive className="h-4 w-4 shrink-0" />
+                Estás viendo <strong>{activeCycle?.name}</strong> en modo solo lectura (ciclo
+                archivado).
+              </span>
+              <Link
+                href="/configuracion"
+                className="font-semibold underline hover:text-amber-700 dark:hover:text-amber-100"
+              >
+                Administrar ciclos
+              </Link>
+            </div>
+          ) : null}
           {children}
         </main>
       </div>
@@ -356,6 +371,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto py-3 space-y-1">
+              <div className="px-1 pb-3 mb-2 border-b border-slate-100 dark:border-slate-800">
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Ciclo Lectivo
+                </label>
+                <select
+                  value={activeCycle?.id || ''}
+                  onChange={(e) => setActiveCycle(e.target.value)}
+                  className="w-full h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  {data.cycles.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.archived ? '(Archivado)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active =
